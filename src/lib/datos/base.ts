@@ -10,7 +10,12 @@ export interface BaseDatos {
 }
 
 export class ErrorDatos extends Error {
+  override name = "ErrorDatos";
   constructor(public funcion: string, mensaje: string, public codigo?: string) {
     super(mensaje);
+  }
+  /** Por nombre y no por clase, igual que `ErrorMercado`. */
+  static [Symbol.hasInstance](e: unknown) {
+    return Error[Symbol.hasInstance](e) && (e as Error).name === "ErrorDatos";
   }
 }

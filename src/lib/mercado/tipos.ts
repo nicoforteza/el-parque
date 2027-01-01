@@ -5,8 +5,13 @@ export type CodigoError =
   | "sin_precio" | "sin_tipo_cambio" | "ajuste_incoherente" | "limitado" | "proveedor_caido";
 
 export class ErrorMercado extends Error {
+  override name = "ErrorMercado";
   constructor(public codigo: CodigoError, mensaje: string) {
     super(mensaje);
+  }
+  /** Por nombre y no por clase: al recargar módulos en desarrollo, la demo en memoria sigue lanzando la clase antigua. */
+  static [Symbol.hasInstance](e: unknown) {
+    return Error[Symbol.hasInstance](e) && (e as Error).name === "ErrorMercado";
   }
 }
 

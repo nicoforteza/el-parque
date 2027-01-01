@@ -5,6 +5,7 @@ import {
 import { enParalelo } from "../mercado/red";
 import { ErrorMercado, type FxProvider, type Historial, type PriceProvider, type Referencia, type TipoCambio } from "../mercado/tipos";
 import { filaTipo, tipoDefinitivo } from "./activos";
+import { descargarTramos, type FilaTramo, type LimitadaPendiente } from "./intradia";
 
 /** Tiempo que se deja pasar tras el cierre oficial para dar el precio por definitivo. */
 const MARGEN_CIERRE_MS = 2 * 60 * 60 * 1000;
@@ -14,6 +15,7 @@ const SESIONES_SIN_DATOS = 5;
 interface ActivoEstado {
   id: number; ticker: string; bolsa: string; divisa: string; zona_horaria: string; procesado_hasta: Fecha;
   ultimo_cierre: Referencia | null;
+  limitadas: LimitadaPendiente[];
   eventos: { fecha: Fecha; tipo: "split" | "dividendo"; aplicado: boolean }[];
 }
 interface Estado {
@@ -111,7 +113,9 @@ export async function procesoNocturno(dep: Dependencias): Promise<ResumenProceso
         await anotar({ gravedad: "error", codigo: "tipos_cambio", ticker: null, mensaje: texto(e) });
       }
     }
-    await guardarMercado(db, estado.activos, historiales, tipos, dia, anotar);
+    const tramos = await descargarTramos(precios, porDescargar, pendientes, historiales, PETICIONES_A_LA_VEZ,
+      (ticker, mensaje) => anotar({ gravedad: "aviso", codigo: "falta_intradia", ticker, mensaje }));
+    await guardarMercado(db, estado.activos, historiales, tipos, tramos, dia, anotar);
 
     // 2 · Cola de cierres: todo lo que cierra en el mismo instante va junto.
     interface Entrada { activo: ActivoEstado; sesion: Sesion; conVolumen: boolean }
@@ -152,7 +156,8 @@ export async function procesoNocturno(dep: Dependencias): Promise<ResumenProceso
         p_activos: entradas.map(({ activo, sesion: s, conVolumen }) => {
           const sig = siguienteSesion(activo.bolsa, s.fecha);
           return { activo_id: activo.id, fecha: s.fecha, con_volumen: conVolumen, sig_fecha: sig.fecha,
-            sig_cierre: sig.cierre.toISOString(), sig_limite: sig.limite.toISOString() };
+            sig_cierre: sig.cierre.toISOString(), sig_limite: sig.limite.toISOString(),
+            apertura: s.apertura.toISOString(), sig_apertura: sig.apertura.toISOString() };
         }),
       });
       r.cierres++;
@@ -211,7 +216,7 @@ const texto = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const fxDisponible = (tipos: TipoCambio[], divisa: string) => divisa === "EUR" || tipos.some((t) => t.divisa === divisa);
 
 async function guardarMercado(
-  db: BaseDatos, activos: ActivoEstado[], historiales: Map<number, Historial>, tipos: TipoCambio[], dia: Fecha,
+  db: BaseDatos, activos: ActivoEstado[], historiales: Map<number, Historial>, tipos: TipoCambio[], tramos: FilaTramo[], dia: Fecha,
   anotar: (i: Incidencia) => Promise<void>,
 ) {
   const cierres: object[] = [];
@@ -225,7 +230,8 @@ async function guardarMercado(
         await anotar({ gravedad: "aviso", codigo: "sesion_inesperada", ticker: a.ticker, mensaje: `Hay precio del ${b.fecha}, que el calendario de ${a.bolsa} da por festivo. Se ignora.` });
         continue;
       }
-      cierres.push({ activo_id: a.id, fecha: b.fecha, precio: b.cierre, volumen: b.volumen, fuente: "Yahoo" });
+      cierres.push({ activo_id: a.id, fecha: b.fecha, precio: b.cierre, volumen: b.volumen, fuente: "Yahoo",
+        apertura: b.apertura, minimo: b.minimo, maximo: b.maximo });
     }
     const nuevos = [
       ...h.splits.map((s) => ({ tipo: "split" as const, fecha: s.fecha, numerador: s.numerador, denominador: s.denominador, importe_local: null })),
@@ -251,5 +257,5 @@ async function guardarMercado(
       eventos.push({ activo_id: a.id, ...e, fecha, fuente: "Yahoo" });
     }
   }
-  await db.rpc("guardar_mercado", { p: { cierres, tipos: tipos.filter((t) => t.fecha <= dia).map(filaTipo), eventos } });
+  await db.rpc("guardar_mercado", { p: { cierres, tramos, tipos: tipos.filter((t) => t.fecha <= dia).map(filaTipo), eventos } });
 }

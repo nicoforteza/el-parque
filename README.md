@@ -112,9 +112,11 @@ Cómo proteger `main`, exigir tu aprobación, activar el escaneo de secretos e i
 
 **Nadie opera a un precio conocido.** Una orden se ejecuta al cierre de la sesión en curso de su bolsa; si ya ha pasado el límite, al de la siguiente. Hasta ese límite se puede cancelar.
 
+**O fijas tú el precio.** Una orden limitada sigue activa hasta que el precio se alcanza o la cancelas. El día en que la envías solo cuentan los precios posteriores, así que tampoco aquí se aprovecha uno ya visto.
+
 **El proceso nocturno**, una vez al día:
 
-1. Descarga cierres, splits, dividendos y tipos de cambio de los activos en cartera o con órdenes.
+1. Descarga cierres, rango del día, splits, dividendos y tipos de cambio de los activos en cartera o con órdenes. Si una orden limitada se envió o canceló a media sesión, también los precios de 5 minutos de ese día.
 2. Recorre las sesiones pendientes por hora de cierre. En cada una: splits, dividendos, ventas y compras por orden de envío.
 3. Valora cada cartera en euros, día a día.
 
@@ -159,7 +161,12 @@ update public.configuracion set comision = 0.001, coste_cambio = 0, tasa_sin_rie
 - **Ratio de Sharpe:** media entre desviación típica de los rendimientos diarios de lunes a viernes, por √261. La tasa sin riesgo es 0 por defecto, porque el efectivo del juego no da intereses; se cambia en `configuracion`. Con menos de 20 días laborables no se muestra, así que en 1W sale siempre un guion.
 - **Sin índice de referencia:** no hay uno justo para carteras tan distintas. Las carteras se comparan solo entre ellas.
 - **Orden sin efectivo suficiente:** se puede enviar, con un aviso, porque otra venta puede financiarla. Se decide al cierre.
-- **Split con órdenes pendientes:** las enviadas antes del día del split se convierten a acciones nuevas.
+- **Split con órdenes pendientes:** las enviadas antes del día del split se convierten a acciones nuevas, y su precio límite también.
+- **Orden limitada, cuándo se cumple:** una compra, si el mínimo de la sesión baja hasta el límite; paga el límite, o la apertura si es más barata. Una venta, al revés. No se mira si el precio está entre la apertura y el cierre, porque pudo alcanzarse a mitad del día.
+- **Orden limitada, el día del envío:** cuentan los tramos de 5 minutos que empiezan después de enviarla, y el cierre. Si no hay tramos de ese día, no se ejecuta y sigue activa. Donde no conocemos las medias sesiones, el cierre de ese día no cuenta.
+- **Cancelar una orden limitada:** antes de que abra la sesión es inmediato. Una vez abierta, y hasta que se procese esa noche, se anota la hora y decide el proceso nocturno: si el precio se alcanzó antes, la orden se ejecuta. El tramo de 5 minutos en que se cancela cuenta entero, porque no se sabe en qué minuto se tocó el precio.
+- **Orden limitada, turno:** se anota en el cierre de la sesión, con las demás: primero ventas, luego compras por orden de envío. El efectivo no se reserva.
+- **Rango del día:** si el máximo es más del doble del mínimo, se toma por un error de datos y solo vale el cierre. Un tramo de 5 minutos que se sale de ese rango tampoco cuenta.
 - **Registro sin confirmar el email:** el código de invitación ya filtra quién entra.
 - **PWA sin modo sin conexión:** se instala, pero no guarda datos privados en el móvil.
 
@@ -175,7 +182,7 @@ Sus [condiciones de uso](https://legal.yahoo.com/ie/en/yahoo/terms/otos/index.ht
 
 No soy abogado y esto no es asesoramiento legal. Si quieres evitar el riesgo, usa un proveedor con licencia: [docs/proveedor-alternativo.md](docs/proveedor-alternativo.md).
 
-Para molestar poco: una petición por activo y noche, tres a la vez como máximo, cuatro intentos con espera creciente y 40 validaciones de ticker por persona y hora.
+Para molestar poco: una petición por activo y noche (otra si hacen falta los precios de 5 minutos), tres a la vez como máximo, cuatro intentos con espera creciente y 40 validaciones de ticker por persona y hora.
 
 Los tipos de cambio son los [de referencia del BCE](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html), informativos. Las divisas que el BCE no publica salen de Yahoo.
 
@@ -217,6 +224,7 @@ Si Yahoo bloquea a Vercel, el proceso es una función sin dependencias de Next.j
 
 ## Limitaciones conocidas
 
+- Yahoo solo guarda los precios de 5 minutos de los últimos 60 días. Si el proceso estuviera parado más tiempo, las órdenes limitadas contarían desde la sesión siguiente a la de su envío.
 - La conexión con Yahoo y el BCE está probada con respuestas simuladas, no desde Vercel. Hazlo tú con el botón del Panel antes de invitar a nadie.
 - El registro, el login y la recuperación se probaron contra un doble local de Supabase con el Postgres 17 real, no contra un proyecto de Supabase. Haz el paso 3 completo antes de invitar a nadie.
 - Las fusiones, escisiones, cambios de ticker y exclusiones de bolsa no se gestionan. Una posición en un valor que deja de cotizar conserva su último precio.

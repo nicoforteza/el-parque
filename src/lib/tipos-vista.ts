@@ -20,6 +20,8 @@ export interface Orden {
   id: number; ticker: string; nombre: string; divisa: string; lado: "compra" | "venta"; modo: "importe" | "cantidad" | "todo";
   importe_eur: string | null; cantidad: string | null; estado: "pendiente" | "rechazada" | "cancelada" | "caducada";
   motivo: string | null; enviada_en: string; fecha_sesion: string; cierre_previsto: string; limite_en: string; cancelable: boolean;
+  /** Solo en las limitadas: precio en la divisa del activo y, si se pidió, cuándo se canceló. */
+  precio_limite: string | null; cancelar_en: string | null;
 }
 export interface Operacion {
   id: number; ticker: string; nombre: string; tipo: "compra" | "venta" | "split" | "dividendo"; fecha_sesion: string;

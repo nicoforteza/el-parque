@@ -1,4 +1,4 @@
-import type { Fecha } from "./calendario";
+import type { Fecha, Sesion } from "./calendario";
 
 export type CodigoError =
   | "ticker_invalido" | "no_encontrado" | "tipo_no_permitido" | "bolsa_no_admitida" | "divisa_no_admitida"
@@ -34,6 +34,19 @@ export interface Barra {
   fecha: Fecha;
   cierre: string;
   volumen: number | null;
+  /** Rango del día. Faltan los tres si el proveedor no da un rango creíble. */
+  apertura?: string;
+  minimo?: string;
+  maximo?: string;
+}
+
+/** Cinco minutos de negociación, en las mismas unidades que `Barra`. Las horas, en ISO. */
+export interface Tramo {
+  inicio: string;
+  fin: string;
+  apertura: string;
+  minimo: string;
+  maximo: string;
 }
 
 export interface Historial {
@@ -57,6 +70,8 @@ export interface Referencia {
 export interface PriceProvider {
   readonly nombre: string;
   historial(ticker: string, desde: Fecha, referencia?: Referencia | null): Promise<Historial>;
+  /** Precios de 5 minutos de una sesión. Recibe el historial para usar las mismas unidades y deshacer los mismos splits. */
+  intradia(historial: Historial, sesion: Pick<Sesion, "fecha" | "apertura" | "cierre">): Promise<Tramo[]>;
 }
 
 export interface TipoCambio {

@@ -42,7 +42,16 @@ function FilaPosicion({ p, demo, propia }: { p: Posicion; demo: boolean; propia:
 }
 
 const descripcionOrden = (o: Orden) =>
-  `${o.lado === "compra" ? "Comprar" : "Vender"} ${o.modo === "importe" ? eur(o.importe_eur) : o.modo === "todo" ? "toda la posición" : `${acciones(o.cantidad)} acciones`} de ${o.ticker}`;
+  `${o.lado === "compra" ? "Comprar" : "Vender"} ${o.modo === "importe" ? eur(o.importe_eur) : o.modo === "todo" ? "toda la posición" : `${acciones(o.cantidad)} acciones`} de ${o.ticker}${o.precio_limite ? ` a ${local(o.precio_limite, o.divisa)} o ${o.lado === "compra" ? "menos" : "más"}` : ""}`;
+const SE_RESUELVE = "se resuelve con la próxima actualización.";
+function plazoOrden(o: Orden) {
+  if (o.precio_limite) {
+    return o.cancelar_en
+      ? `Cancelación pedida el ${momentoMadrid(o.cancelar_en)}. Si el precio se alcanzó antes, se ejecutará igualmente: ${SE_RESUELVE}`
+      : `Enviada el ${momentoMadrid(o.enviada_en)}. Sigue activa hasta que se alcance ese precio o la canceles.`;
+  }
+  return `Se ejecuta al cierre del ${diaMadrid(o.cierre_previsto)}, ${horaMadrid(o.cierre_previsto)} en Madrid. ${o.cancelable ? `Se puede cancelar hasta el ${momentoMadrid(o.limite_en)}.` : `El límite ya ha pasado: ${SE_RESUELVE}`}`;
+}
 const ESTADO: Record<Orden["estado"], string> = { pendiente: "Pendiente", rechazada: "Rechazada", cancelada: "Cancelada", caducada: "Caducada" };
 
 function FilaOrden({ o }: { o: Orden }) {
@@ -52,7 +61,7 @@ function FilaOrden({ o }: { o: Orden }) {
         <p className="font-semibold">{descripcionOrden(o)}</p>
         <p className="nota">
           {o.estado === "pendiente"
-            ? `Se ejecuta al cierre del ${diaMadrid(o.cierre_previsto)}, ${horaMadrid(o.cierre_previsto)} en Madrid. ${o.cancelable ? `Se puede cancelar hasta el ${momentoMadrid(o.limite_en)}.` : "El límite ya ha pasado: se resuelve con la próxima actualización."}`
+            ? plazoOrden(o)
             : `${ESTADO[o.estado]} · enviada el ${momentoMadrid(o.enviada_en)}.`}
           {o.motivo && ` ${o.motivo}`}
         </p>
@@ -124,7 +133,7 @@ export function VistaCartera({ cartera: c, demo }: { cartera: CarteraVista; demo
 
       {c.soy_yo && (
         <Seccion titulo={pendientes.length ? (pendientes.length === 1 ? "Una orden pendiente" : `${pendientes.length} órdenes pendientes`) : "Sin órdenes pendientes"} id="ordenes">
-          {pendientes.length === 0 && <p className="text-gris">Las órdenes que envíes esperan aquí hasta el cierre de su bolsa. Solo las ves tú.</p>}
+          {pendientes.length === 0 && <p className="text-gris">Las órdenes que envíes esperan aquí hasta que se ejecuten. Solo las ves tú.</p>}
           <ul>{pendientes.map((o) => <FilaOrden key={o.id} o={o} />)}</ul>
           {resueltas.length > 0 && (
             <details className="mt-2">

@@ -44,10 +44,10 @@ export class Juego {
     return (await validarActivo(this.servidor, this.precios, this.fx, ticker, this.base.ahora())).id;
   }
 
-  async orden(usuario: string, ticker: string, lado: "compra" | "venta", modo: PeticionOrden["modo"], valor?: string) {
+  async orden(usuario: string, ticker: string, lado: "compra" | "venta", modo: PeticionOrden["modo"], valor?: string, precioLimite?: string) {
     const [a] = await this.sql<{ id: number }>("select id from activos where ticker = $1", [ticker]);
     const r = await enviarOrden(this.servidor,
-      { usuario, activoId: a?.id ?? (await this.activo(ticker)), lado, modo, valor, clave: randomUUID() }, this.base.ahora());
+      { usuario, activoId: a?.id ?? (await this.activo(ticker)), lado, modo, valor, precioLimite, clave: randomUUID() }, this.base.ahora());
     if (!r.ok) throw new Error(r.error);
     return r;
   }

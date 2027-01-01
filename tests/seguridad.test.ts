@@ -4,7 +4,7 @@ import { Juego } from "./ayuda";
 
 let j: Juego, ana: string, luis: string, carteraAna: string;
 const TABLAS = ["configuracion", "perfiles", "invitaciones", "carteras", "activos", "cierres", "tipos_cambio", "eventos_corporativos",
-  "ordenes", "operaciones", "movimientos_efectivo", "posiciones", "valoraciones", "ejecuciones", "incidencias", "limites_uso"];
+  "ordenes", "operaciones", "movimientos_efectivo", "posiciones", "valoraciones", "ejecuciones", "incidencias", "limites_uso", "tramos_intradia"];
 
 beforeAll(async () => {
   j = await Juego.crear([{ ticker: "FARO.MC", nombre: "Faro", codigoBolsa: "MCE", moneda: "EUR", precio: () => 10 }]);
@@ -56,7 +56,8 @@ describe("RLS y permisos", () => {
     expect(vista.ordenes).toEqual([]);
     expect(vista.operaciones).toHaveLength(1);
     expect(await j.base.como({ usuario: luis }, async (tx) => (await tx.query("select * from ordenes")).rows)).toEqual([]);
-    expect(JSON.stringify(await j.grupo(luis))).not.toContain("500");
+    // Sin los UUID: son aleatorios y a veces contienen «500», el importe de la orden que se busca.
+    expect(JSON.stringify(await j.grupo(luis)).replace(/[0-9a-f-]{36}/g, "")).not.toContain("500");
   });
   it("sin sesión, o con cuenta pero sin invitación, no se ve nada", async () => {
     await falla("anonimo", "select * from public.carteras");

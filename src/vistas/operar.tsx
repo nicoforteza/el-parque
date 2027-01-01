@@ -13,6 +13,7 @@ import { Lupa, Ticker } from "./piezas";
 
 type Lado = "compra" | "venta";
 type Modo = "importe" | "cantidad" | "todo";
+type Precio = "cierre" | "limite";
 const MODOS: Record<Lado, [Modo, string][]> = {
   compra: [["importe", "Por importe"], ["cantidad", "Por acciones"]],
   venta: [["cantidad", "Por acciones"], ["todo", "Toda la posición"]],
@@ -33,34 +34,88 @@ function Opciones<T extends string>({ nombre, valor, opciones, alCambiar, etique
   );
 }
 
+function CampoPrecio({ a, lado, texto, limite, alCambiar }: {
+  a: ActivoComprobado; lado: Lado; texto: string; limite: string | null; alCambiar: (v: string) => void;
+}) {
+  const yaCumple = limite !== null && (lado === "compra" ? Number(limite) >= Number(a.cierre) : Number(limite) <= Number(a.cierre));
+  return (
+    <div>
+      <label htmlFor="limite" className="mb-1 block font-semibold">
+        {lado === "compra" ? "Precio máximo por acción" : "Precio mínimo por acción"}, en {a.divisa === "EUR" ? "euros" : a.divisa}
+      </label>
+      <input id="limite" className="campo text-lg" inputMode="decimal" autoComplete="off" required value={texto} onChange={(e) => alCambiar(e.target.value)}
+        aria-describedby="limite-a" />
+      <p id="limite-a" className="nota mt-1">
+        {texto && !limite ? "No entiendo esa cifra. Usa la coma para los decimales."
+          : limite ? `Son ${local(limite, a.divisa)} por acción.` : `El último cierre fue ${local(a.cierre, a.divisa)}.`}
+        {yaCumple && ` El último cierre ya ${lado === "compra" ? "no lo supera" : "lo alcanza"}: lo normal es que se ejecute enseguida, al precio que haya.`}
+      </p>
+    </div>
+  );
+}
+
+function Plazo({ a, limitada, caducidad }: { a: ActivoComprobado; limitada: boolean; caducidad: number }) {
+  if (limitada) {
+    return (
+      <>
+        <p><strong>Seguirá activa hasta que se alcance tu precio o la canceles.</strong></p>
+        <p className="nota">
+          {a.limitada.abierta ? "La bolsa está abierta: cuentan los precios desde que la envíes."
+            : `Cuenta desde la apertura de ${a.bolsa} del ${diaMadrid(a.limitada.apertura)}, a las ${horaMadrid(a.limitada.apertura)} de Madrid.`}
+          {" "}Si se cumple, lo verás a la mañana siguiente. Cancelarla no deshace un precio que ya se haya alcanzado.
+        </p>
+      </>
+    );
+  }
+  return (
+    <>
+      <p><strong>Se ejecutará al cierre de {a.bolsa} del {diaMadrid(a.cierreSesion)}, a las {horaMadrid(a.cierreSesion)} de Madrid.</strong></p>
+      <p className="nota">
+        El precio será el de ese cierre, que todavía nadie conoce. Puedes cancelarla hasta {a.limiteEs === "cierre" ? "ese momento" : `la apertura de esa sesión, el ${diaMadrid(a.limite)} a las ${horaMadrid(a.limite)}`}.
+        Si ese día no hay negociación, espera a la sesión siguiente; tras {caducidad} sesiones así, caduca.
+      </p>
+    </>
+  );
+}
+
 function FormularioOrden({ a, ladoInicial, caducidad, demo, alTerminar }: {
   a: ActivoComprobado; ladoInicial: Lado; caducidad: number; demo: boolean; alTerminar: (texto: string) => void;
 }) {
   const [lado, setLado] = useState<Lado>(ladoInicial);
   const [modo, setModo] = useState<Modo>(MODOS[ladoInicial][0][0]);
   const [valor, setValor] = useState("");
+  const [precio, setPrecio] = useState<Precio>("cierre");
+  const [textoLimite, setTextoLimite] = useState("");
   const [error, setError] = useState<string>();
   const [enviando, empezar] = useTransition();
   // Una clave por formulario: pulsar dos veces no crea dos órdenes.
   const [clave] = useState(randomUUID);
   const tengo = Number(a.tengo);
-  const precioEur = Number(a.cierre) * Number(a.eurPorUnidad);
+  const limitada = precio === "limite";
+  const limite = limitada ? leerNumero(textoLimite, 6) : null;
+  const cierre = Number(a.cierre);
+  // Nunca se ejecuta peor que el límite; si el mercado ya está mejor, al precio que haya.
+  const precioLocal = limite === null ? cierre : lado === "compra" ? Math.min(Number(limite), cierre) : Math.max(Number(limite), cierre);
+  const precioEur = precioLocal * Number(a.eurPorUnidad);
   const costes = Number(a.comision) + Number(a.costeCambio);
   const numero = modo === "todo" ? a.tengo : leerNumero(valor, modo === "importe" ? 2 : 6);
   const n = Number(numero ?? 0);
   const titulos = modo === "importe" ? n / (1 + costes) / precioEur : n;
   const bruto = titulos * precioEur;
   const totalEstimado = lado === "compra" ? (modo === "importe" ? n : bruto * (1 + costes)) : bruto * (1 - costes);
+  const cuando = limitada ? "cuando se alcance tu precio" : "al cierre";
   const aviso = lado === "compra"
-    ? totalEstimado > Number(a.efectivo) ? `Ahora tienes ${eur(a.efectivo)}. Si al cierre sigue sin alcanzar, la orden se rechazará entera.` : null
-    : n > tengo ? `Ahora tienes ${acciones(a.tengo)} acciones. Si al cierre no hay suficientes, la orden se rechazará entera.` : null;
+    ? totalEstimado > Number(a.efectivo) ? `Ahora tienes ${eur(a.efectivo)}. Si ${cuando} sigue sin llegar, la orden se rechazará entera.` : null
+    : n > tengo ? `Ahora tienes ${acciones(a.tengo)} acciones. Si ${cuando} no hay suficientes, la orden se rechazará entera.` : null;
 
   const enviar = (e: FormEvent) => {
     e.preventDefault();
     setError(undefined);
     empezar(async () => {
-      const r = await enviarOrdenAccion({ activoId: a.activoId, lado, modo, valor: modo === "todo" ? undefined : valor, clave });
+      const r = await enviarOrdenAccion({ activoId: a.activoId, lado, modo, valor: modo === "todo" ? undefined : valor,
+        precioLimite: limitada ? textoLimite : undefined, clave });
       if (!r.ok) return setError(r.error);
+      if (limitada) return alTerminar("Orden enviada: seguirá activa hasta que se alcance tu precio o la canceles.");
       alTerminar(`Orden enviada: se ejecutará al cierre del ${diaMadrid(r.cierre)}, a las ${horaMadrid(r.cierre)} de Madrid.`);
     });
   };
@@ -73,7 +128,7 @@ function FormularioOrden({ a, ladoInicial, caducidad, demo, alTerminar }: {
         <p className="mt-2 text-xl font-semibold">{local(a.cierre, a.divisa)}</p>
         <p className="nota">
           Último cierre completo: {fechaLarga(a.cierreFecha)}.
-          {a.divisa !== "EUR" && <> Son {eur(precioEur)} con {tipoCambio(a.eurPorUnidad, a.divisa)} ({a.tipoFuente}).</>}
+          {a.divisa !== "EUR" && <> Son {eur(cierre * Number(a.eurPorUnidad))} con {tipoCambio(a.eurPorUnidad, a.divisa)} ({a.tipoFuente}).</>}
           {a.cotizaEn !== a.divisa && <> En su bolsa cotiza en centésimas ({a.cotizaEn}); aquí se muestra en {a.divisa}.</>}
           {tengo > 0 && <> Tienes {acciones(a.tengo)} acciones.</>}
         </p>
@@ -82,6 +137,9 @@ function FormularioOrden({ a, ladoInicial, caducidad, demo, alTerminar }: {
       <Opciones nombre="lado" etiqueta="Qué quieres hacer" valor={lado} opciones={[["compra", "Comprar"], ["venta", "Vender"]]}
         alCambiar={(l) => { setLado(l); setModo(MODOS[l][0][0]); setValor(""); }} />
       <Opciones nombre="modo" etiqueta="Cuánto" valor={modo} opciones={MODOS[lado]} alCambiar={(m) => { setModo(m); setValor(""); }} />
+
+      <Opciones nombre="precio" etiqueta="A qué precio" valor={precio} opciones={[["cierre", "Al cierre"], ["limite", "A mi precio"]]} alCambiar={setPrecio} />
+      {limitada && <CampoPrecio a={a} lado={lado} texto={textoLimite} limite={limite} alCambiar={setTextoLimite} />}
 
       {modo !== "todo" && (
         <div>
@@ -97,11 +155,7 @@ function FormularioOrden({ a, ladoInicial, caducidad, demo, alTerminar }: {
       )}
 
       <div className="aviso space-y-1">
-        <p><strong>Se ejecutará al cierre de {a.bolsa} del {diaMadrid(a.cierreSesion)}, a las {horaMadrid(a.cierreSesion)} de Madrid.</strong></p>
-        <p className="nota">
-          El precio será el de ese cierre, que todavía nadie conoce. Puedes cancelarla hasta {a.limiteEs === "cierre" ? "ese momento" : `la apertura de esa sesión, el ${diaMadrid(a.limite)} a las ${horaMadrid(a.limite)}`}.
-          Si ese día no hay negociación, espera a la sesión siguiente; tras {caducidad} sesiones así, caduca.
-        </p>
+        <Plazo a={a} limitada={limitada} caducidad={caducidad} />
         {n > 0 && (
           <p className="border-t border-filete pt-2">
             <strong>Estimación orientativa:</strong>{" "}
@@ -144,7 +198,7 @@ export function VistaOperar({ tickerInicial, ladoInicial, caducidad, demo, ejemp
   return (
     <div className="max-w-xl space-y-8">
       <header>
-        <h1 className="titular">Compra o vende al próximo cierre</h1>
+        <h1 className="titular">Compra o vende, al cierre o a tu precio</h1>
         <p className="mt-3 text-gris">Escribe el ticker exacto de Yahoo Finance. Comprobaremos qué es antes de que envíes nada.</p>
       </header>
       {hecho && (

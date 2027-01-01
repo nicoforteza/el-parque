@@ -97,10 +97,13 @@ export function siguienteSesion(bolsa: string, despuesDe: Fecha): Sesion {
   }
 }
 
-/** Sesión a cuyo cierre se ejecutará una orden enviada ahora: la primera cuyo límite no ha pasado. */
-export function sesionParaOrden(bolsa: string, ahora: Date): Sesion {
+/**
+ * Primera sesión que cuenta para una orden enviada ahora: la primera cuyo límite no ha pasado.
+ * Una orden limitada vale hasta el cierre aunque el límite sea la apertura, porque solo mira precios posteriores al envío.
+ */
+export function sesionParaOrden(bolsa: string, ahora: Date, limitada = false): Sesion {
   let s = siguienteSesion(bolsa, sumarDias(fechaEnZona(ahora, calendarioDe(bolsa).zona), -1));
-  while (s.limite.getTime() <= ahora.getTime()) s = siguienteSesion(bolsa, s.fecha);
+  while ((limitada ? s.cierre : s.limite).getTime() <= ahora.getTime()) s = siguienteSesion(bolsa, s.fecha);
   return s;
 }
 

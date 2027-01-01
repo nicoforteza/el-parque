@@ -35,13 +35,14 @@ export async function comprobarTicker(ticker: string): Promise<RespuestaTicker> 
   }
   try {
     const v = await validarActivo(db, precios, fx, limpio, ahora());
-    const s = sesionParaOrden(v.ficha.bolsa, ahora());
+    const s = sesionParaOrden(v.ficha.bolsa, ahora()), sl = sesionParaOrden(v.ficha.bolsa, ahora(), true);
     const cartera = await c.db.rpc<CarteraVista>("leer_cartera");
     const activo: ActivoComprobado = {
       activoId: v.id, ticker: v.ficha.ticker, nombre: v.ficha.nombre, tipo: v.ficha.tipo, bolsa: v.ficha.bolsaNombre,
       pais: v.ficha.pais, divisa: v.ficha.divisa, cotizaEn: v.ficha.divisaCotizacion, cierre: v.cierre.cierre, cierreFecha: v.cierre.fecha,
       eurPorUnidad: v.tipo.eurPorUnidad, tipoFecha: v.tipo.fecha, tipoFuente: v.tipo.fuente,
       cierreSesion: s.cierre.toISOString(), limite: s.limite.toISOString(), limiteEs: s.limiteEs,
+      limitada: { abierta: sl.apertura <= ahora(), apertura: sl.apertura.toISOString() },
       comision: c.sesion.comision, costeCambio: v.ficha.divisa === "EUR" ? "0" : c.sesion.coste_cambio,
       efectivo: cartera.efectivo, tengo: cartera.posiciones.find((p) => p.activo_id === v.id)?.cantidad ?? "0",
     };
@@ -63,11 +64,11 @@ export async function enviarOrdenAccion(p: Omit<PeticionOrden, "usuario">): Prom
   if (!c) return { ok: false, error: CADUCADA };
   const { db, ahora } = await dependencias();
   const r = await enviarOrden(db, {
-    usuario: c.usuario, activoId: p.activoId, lado: p.lado, modo: p.modo, valor: p.valor, clave: p.clave,
+    usuario: c.usuario, activoId: p.activoId, lado: p.lado, modo: p.modo, valor: p.valor, precioLimite: p.precioLimite, clave: p.clave,
   }, ahora());
   if (!r.ok) return r;
   revalidatePath("/cartera");
-  return { ok: true, cierre: r.sesion.cierre.toISOString(), limite: r.sesion.limite.toISOString() };
+  return { ok: true, cierre: r.sesion.cierre.toISOString() };
 }
 
 export async function cancelarOrden(_: Mensaje, f: FormData): Promise<Mensaje> {
@@ -76,6 +77,9 @@ export async function cancelarOrden(_: Mensaje, f: FormData): Promise<Mensaje> {
   const r = await c.db.rpc<string>("cancelar_orden", { p_orden: Number(f.get("orden")) });
   revalidatePath("/cartera");
   if (r === "cancelada") return { aviso: "Orden cancelada." };
+  if (r === "cancelacion_pedida") {
+    return { aviso: "Cancelación pedida. Si tu precio se alcanzó antes de pedirla, la orden se ejecutará igualmente: se sabrá con la próxima actualización." };
+  }
   return { error: r === "limite_pasado" ? "Ya no se puede cancelar: el límite de la sesión ha pasado." : "Esa orden ya estaba resuelta." };
 }
 

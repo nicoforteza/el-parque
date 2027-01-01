@@ -5,7 +5,7 @@
 import { randomUUID } from "./uuid";
 import type { BaseLocal } from "./datos/pglite";
 import { siguienteSesion, sumarDias, type Fecha } from "./mercado/calendario";
-import { DivisasSimuladas, PreciosSimulados, type ValorSimulado } from "./mercado/simulado";
+import { DivisasSimuladas, PreciosSimulados, type Rango, type ValorSimulado } from "./mercado/simulado";
 import { enviarOrden } from "./ordenes";
 import { validarActivo } from "./proceso/activos";
 import { procesoNocturno } from "./proceso/nocturno";
@@ -34,8 +34,15 @@ function paseo(inicio: number, deriva: number, vol: number, semilla: number, dec
   };
 }
 
+/** Apertura, mínimo y máximo inventados alrededor del cierre, siempre los mismos para cada valor y día. */
+const rangoInventado = (ticker: string, precio: ValorSimulado["precio"]) => (fecha: Fecha): Rango => {
+  const r = azar([...`${ticker}${fecha}`].reduce((s, c) => Math.imul(s, 31) + c.charCodeAt(0), 7));
+  const cierre = precio(fecha) ?? 1, apertura = cierre * (1 + (r() - 0.5) * 0.02);
+  return { apertura, minimo: Math.min(apertura, cierre) * (1 - r() * 0.012), maximo: Math.max(apertura, cierre) * (1 + r() * 0.012) };
+};
+
 const valor = (ticker: string, nombre: string, codigoBolsa: string, moneda: string, precio: ValorSimulado["precio"], mas: Partial<ValorSimulado> = {}) =>
-  ({ ticker, nombre, codigoBolsa, moneda, precio, ...mas });
+  ({ ticker, nombre, codigoBolsa, moneda, precio, rango: rangoInventado(ticker, precio), ...mas });
 
 export function mundoDemo(inicio: Fecha): { valores: ValorSimulado[]; divisas: Record<string, (f: Fecha) => number> } {
   const nube = paseo(412, 0.55, 0.3, 11);
@@ -127,6 +134,10 @@ export async function crearDemo(base: BaseLocal, hoy: Date): Promise<Demo> {
     const id = (await validarActivo(db, precios, fx, ticker, ahora())).id;
     await enviarOrden(db, { usuario, activoId: id, lado: "compra", modo: "importe", valor: valorOrden, clave: randomUUID() }, ahora());
   }
+  // Una orden limitada a la espera, un 1,5 % por debajo del último cierre.
+  const mundo = await validarActivo(db, precios, fx, "MUNDO.DE", ahora());
+  await enviarOrden(db, { usuario, activoId: mundo.id, lado: "compra", modo: "importe", valor: "1000",
+    precioLimite: (Number(mundo.cierre.cierre) * 0.985).toFixed(2), clave: randomUUID() }, ahora());
   return {
     base, precios, fx, usuario, ahora,
     async avanzar() {

@@ -8,6 +8,8 @@ export interface PeticionOrden {
   modo: "importe" | "cantidad" | "todo";
   /** Lo que escribió el usuario: euros o acciones, según el modo. */
   valor?: string;
+  /** Solo en las órdenes limitadas: precio en la divisa principal del activo, como lo escribió el usuario. */
+  precioLimite?: string;
   /** Generada por el formulario: reenviar la misma petición no crea otra orden. */
   clave: string;
 }
@@ -52,13 +54,19 @@ export async function enviarOrden(db: BaseDatos, p: PeticionOrden, ahora: Date):
     cantidad = leerNumero(p.valor ?? "", 6);
     if (!cantidad) return { ok: false, error: "Escribe un número de acciones mayor que cero, con seis decimales como mucho." };
   }
+  let precioLimite: string | null = null;
+  if (p.precioLimite !== undefined) {
+    precioLimite = leerNumero(String(p.precioLimite), 6);
+    if (!precioLimite) return { ok: false, error: "Escribe un precio límite mayor que cero, con seis decimales como mucho." };
+  }
   const activo = await db.rpc<{ bolsa: string } | null>("activo_para_orden", { p_activo: p.activoId });
   if (!activo) return { ok: false, error: MENSAJES.activo_desconocido };
   try {
-    const sesion = sesionParaOrden(activo.bolsa, ahora);
+    const sesion = sesionParaOrden(activo.bolsa, ahora, precioLimite !== null);
     const id = await db.rpc<number>("crear_orden", {
       p_usuario: p.usuario, p_activo: p.activoId, p_lado: p.lado, p_modo: p.modo, p_importe: importe, p_cantidad: cantidad,
       p_fecha_sesion: sesion.fecha, p_cierre: sesion.cierre.toISOString(), p_limite: sesion.limite.toISOString(), p_clave: p.clave,
+      p_precio_limite: precioLimite, p_apertura: precioLimite === null ? null : sesion.apertura.toISOString(),
     });
     return { ok: true, id, sesion };
   } catch (e) {

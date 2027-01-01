@@ -1,11 +1,11 @@
 import YahooFinance from "yahoo-finance2";
 import { buscarBolsa } from "./bolsas";
-import { fechaEnZona, sumarDias, type Fecha } from "./calendario";
+import { fechaEnZona, sumarDias, type Fecha, type Sesion } from "./calendario";
 import { aEurPorUnidad, D, normalizarDivisa } from "./divisas";
 import { conReintentos } from "./red";
 import {
   ErrorMercado, type Barra, type FichaActivo, type FxProvider, type Historial, type PriceProvider,
-  type Referencia, type TipoCambio,
+  type Referencia, type TipoCambio, type Tramo,
 } from "./tipos";
 
 /** La parte de la respuesta de `chart` que usamos. El proveedor simulado genera esta misma forma. */
@@ -14,7 +14,10 @@ export interface RespuestaChart {
     symbol: string; currency: string; exchangeName: string; instrumentType: string; exchangeTimezoneName: string;
     longName?: string; shortName?: string; fullExchangeName?: string;
   };
-  quotes: { date: Date; close: number | null; volume: number | null }[];
+  quotes: {
+    date: Date; close: number | null; volume: number | null;
+    open?: number | null; high?: number | null; low?: number | null;
+  }[];
   events?: {
     splits?: { date: Date; numerator: number; denominator: number }[];
     dividends?: { date: Date; amount: number }[];
@@ -26,6 +29,21 @@ export const TICKER_VALIDO = /^[A-Z0-9][A-Z0-9.-]{0,19}$/;
 
 /** Yahoo sirve los precios en coma flotante de 32 bits: más allá de 7 cifras significativas es ruido. */
 const limpiar = (d: InstanceType<typeof D>) => d.toSignificantDigits(7).toString();
+
+/** Más de esto entre el mínimo y el máximo de un día es un error de datos (libras por peniques, un cero de más). */
+const RANGO_MAXIMO = 2;
+const CINCO_MINUTOS = 5 * 60 * 1000;
+
+/**
+ * Apertura, mínimo y máximo, o null si no son creíbles. Apertura y cierre son precios negociados, así que amplían el rango:
+ * en Europa el cierre de la subasta cae a veces fuera del que da Yahoo.
+ */
+function rangoDe(q: RespuestaChart["quotes"][number]) {
+  const { open, low, high, close } = q;
+  if (!open || !low || !high || !close || Math.min(open, low, high, close) <= 0) return null;
+  const minimo = Math.min(open, low, high, close), maximo = Math.max(open, low, high, close);
+  return maximo / minimo > RANGO_MAXIMO ? null : { apertura: open, minimo, maximo };
+}
 
 function interpretarFicha(meta: RespuestaChart["meta"]): FichaActivo {
   const tipo = ({ EQUITY: "accion", ETF: "etf" } as const)[meta.instrumentType as "EQUITY" | "ETF"];
@@ -66,10 +84,10 @@ export function interpretarChart(r: RespuestaChart, referencia?: Referencia | nu
     .sort((x, y) => x.fecha.localeCompare(y.fecha));
   const factor = (fecha: Fecha) => splits.reduce((f, s) => (s.fecha > fecha ? f.mul(s.razon) : f), new D(1));
 
-  const crudos = new Map<Fecha, { cierre: number; volumen: number | null }>();
+  const crudos = new Map<Fecha, { cierre: number; volumen: number | null; rango: ReturnType<typeof rangoDe> }>();
   for (const q of r.quotes) {
     if (q.close == null || !(q.close > 0)) continue;
-    crudos.set(fechaEnZona(q.date, zona), { cierre: q.close, volumen: q.volume });
+    crudos.set(fechaEnZona(q.date, zona), { cierre: q.close, volumen: q.volume, rango: rangoDe(q) });
   }
 
   let ajustada = true;
@@ -91,7 +109,12 @@ export function interpretarChart(r: RespuestaChart, referencia?: Referencia | nu
   };
 
   const barras: Barra[] = [...crudos]
-    .map(([fecha, q]) => ({ fecha, cierre: deshacer(q.cierre, fecha), volumen: q.volumen }))
+    .map(([fecha, q]) => ({
+      fecha, cierre: deshacer(q.cierre, fecha), volumen: q.volumen,
+      ...(q.rango && {
+        apertura: deshacer(q.rango.apertura, fecha), minimo: deshacer(q.rango.minimo, fecha), maximo: deshacer(q.rango.maximo, fecha),
+      }),
+    }))
     .sort((x, y) => x.fecha.localeCompare(y.fecha));
   const dividendos = (r.events?.dividends ?? []).filter((d) => d.amount > 0).map((d) => {
     const fecha = fechaEnZona(d.date, zona);
@@ -103,7 +126,50 @@ export function interpretarChart(r: RespuestaChart, referencia?: Referencia | nu
   };
 }
 
-type Chart = (simbolo: string, desde: Date) => Promise<RespuestaChart>;
+/** Diferencia máxima entre el último tramo y el cierre oficial, que sale de la subasta. */
+const MARGEN_CUADRE = 0.1;
+
+/**
+ * Traduce los precios de 5 minutos de una sesión. Descarta todo lo que no sea de ella: la última barra de Yahoo puede traer
+ * la cotización de otro día. Se contrasta con el cierre ya interpretado para saber si la serie lleva aplicados los splits.
+ */
+export function interpretarTramos(
+  r: RespuestaChart, sesion: Pick<Sesion, "fecha" | "apertura" | "cierre">,
+  ref: { cierre: string; unidades: number; factorSplits: string },
+): Tramo[] {
+  const validos = r.quotes.flatMap((q) => {
+    const t = q.date.getTime(), rango = rangoDe(q);
+    return rango && t >= sesion.apertura.getTime() && t < sesion.cierre.getTime() ? [{ t, rango, cierre: q.close! }] : [];
+  }).sort((a, b) => a.t - b.t);
+  if (!validos.length) return [];
+  const ultimo = new D(validos.at(-1)!.cierre).div(ref.unidades);
+  const desvio = (f: InstanceType<typeof D>) => ultimo.mul(f).div(ref.cierre).minus(1).abs();
+  const factor = [new D(ref.factorSplits), new D(1)].reduce((a, b) => (desvio(b).lt(desvio(a)) ? b : a));
+  if (desvio(factor).gt(MARGEN_CUADRE)) {
+    throw new ErrorMercado("ajuste_incoherente", `Los precios de 5 minutos del ${sesion.fecha} no cuadran con el cierre.`);
+  }
+  const convertir = (x: number) => limpiar(new D(x).div(ref.unidades).mul(factor));
+  // Un tramo suelto en otras unidades se descarta: su precio no puede distar del cierre más que el rango de un día entero.
+  const creible = (x: number) => {
+    const razon = new D(x).div(ref.unidades).mul(factor).div(ref.cierre);
+    return razon.lte(RANGO_MAXIMO) && razon.gte(1 / RANGO_MAXIMO);
+  };
+  return validos.filter(({ rango }) => creible(rango.minimo) && creible(rango.maximo)).map(({ t, rango }) => ({
+    inicio: new Date(t).toISOString(), fin: new Date(t + CINCO_MINUTOS).toISOString(),
+    apertura: convertir(rango.apertura), minimo: convertir(rango.minimo), maximo: convertir(rango.maximo),
+  }));
+}
+
+/** Aplica `interpretarTramos` con las unidades, el cierre y los splits de un historial ya descargado. */
+export function tramosDe(r: RespuestaChart, h: Historial, sesion: Pick<Sesion, "fecha" | "apertura" | "cierre">): Tramo[] {
+  const cierre = h.barras.find((b) => b.fecha === sesion.fecha)?.cierre;
+  if (!cierre) throw new ErrorMercado("sin_precio", `No hay cierre del ${sesion.fecha}.`);
+  const factor = h.splits.reduce((f, s) => (s.fecha > sesion.fecha ? f.mul(s.numerador).div(s.denominador) : f), new D(1));
+  return interpretarTramos(r, sesion, { cierre, unidades: h.ficha.unidadesPorDivisa, factorSplits: factor.toString() });
+}
+
+/** Sin `hasta`, velas diarias hasta hoy; con él, velas de 5 minutos entre los dos instantes. */
+type Chart = (simbolo: string, desde: Date, hasta?: Date) => Promise<RespuestaChart>;
 
 export function clienteYahoo(fetchPropio?: typeof fetch): Chart {
   const mudo = () => {};
@@ -111,9 +177,9 @@ export function clienteYahoo(fetchPropio?: typeof fetch): Chart {
     suppressNotices: ["yahooSurvey"], queue: { concurrency: 3 }, ...(fetchPropio ? { fetch: fetchPropio } : {}),
     logger: { info: mudo, warn: mudo, error: mudo, debug: mudo, dir: mudo },
   });
-  return async (simbolo, desde) =>
+  return async (simbolo, desde, hasta) =>
     (await yf.chart(simbolo,
-      { period1: desde, interval: "1d", events: "div|split", includePrePost: false },
+      { period1: desde, ...(hasta ? { period2: hasta, interval: "5m" } : { interval: "1d" }), events: "div|split", includePrePost: false },
       // Sin validación de esquema: Yahoo añade campos a menudo y solo usamos unos pocos.
       { validateResult: false, fetchOptions: { signal: AbortSignal.timeout(15_000) } })) as RespuestaChart;
 }
@@ -131,14 +197,16 @@ function traducirError(e: unknown, ticker: string): ErrorMercado {
   return new ErrorMercado("proveedor_caido", `Yahoo Finance no responde bien (${texto.slice(0, 120)}).`);
 }
 
-const pedir = (chart: Chart, simbolo: string, desde: Fecha, esperaBase: number) =>
+const pedir = (chart: Chart, simbolo: string, desde: Date, esperaBase: number, hasta?: Date) =>
   conReintentos(async () => {
     try {
-      return await chart(simbolo, new Date(`${desde}T00:00:00Z`));
+      return await chart(simbolo, desde, hasta);
     } catch (e) {
       throw traducirError(e, simbolo);
     }
   }, { reintentable: (e) => e instanceof ErrorMercado && ["limitado", "proveedor_caido"].includes(e.codigo), esperaBase });
+
+const medianoche = (f: Fecha) => new Date(`${f}T00:00:00Z`);
 
 /** Precios de Yahoo. Una sola petición por activo trae cierres, splits y dividendos. */
 export class YahooPrecios implements PriceProvider {
@@ -147,9 +215,14 @@ export class YahooPrecios implements PriceProvider {
 
   async historial(ticker: string, desde: Fecha, referencia?: Referencia | null): Promise<Historial> {
     if (!TICKER_VALIDO.test(ticker)) throw new ErrorMercado("ticker_invalido", `«${ticker}» no tiene forma de ticker de Yahoo.`);
-    const r = await pedir(this.chart, ticker, desde, this.esperaBase);
+    const r = await pedir(this.chart, ticker, medianoche(desde), this.esperaBase);
     if (!r?.meta?.symbol || !r.meta.currency) throw new ErrorMercado("no_encontrado", `Yahoo Finance no conoce el ticker ${ticker}.`);
     return interpretarChart(r, referencia);
+  }
+
+  /** Yahoo solo guarda los precios de 5 minutos de los últimos 60 días. */
+  async intradia(h: Historial, sesion: Pick<Sesion, "fecha" | "apertura" | "cierre">): Promise<Tramo[]> {
+    return tramosDe(await pedir(this.chart, h.ficha.ticker, sesion.apertura, this.esperaBase, sesion.cierre), h, sesion);
   }
 }
 
@@ -164,7 +237,7 @@ export class YahooDivisas implements FxProvider {
     for (const divisa of divisas) {
       let r: RespuestaChart;
       try {
-        r = await pedir(this.chart, `EUR${divisa}=X`, desde, this.esperaBase);
+        r = await pedir(this.chart, `EUR${divisa}=X`, medianoche(desde), this.esperaBase);
       } catch (e) {
         if (e instanceof ErrorMercado && e.codigo === "no_encontrado") continue;
         throw e;

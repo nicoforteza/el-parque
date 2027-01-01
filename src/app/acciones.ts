@@ -48,6 +48,9 @@ export async function comprobarTicker(ticker: string): Promise<RespuestaTicker> 
     return { ok: true, activo };
   } catch (e) {
     if (e instanceof ErrorMercado) {
+      if (MODO_DEMO && e.codigo === "no_encontrado") {
+        return { ok: false, error: `${limpio} no está en la demo, que solo tiene los valores inventados de la lista. Los reales se buscan al conectar la app a Supabase.` };
+      }
       const pasajero = e.codigo === "limitado" || e.codigo === "proveedor_caido";
       return { ok: false, error: pasajero ? "Yahoo Finance no responde ahora mismo. Prueba de nuevo en unos minutos." : e.message };
     }

@@ -1,0 +1,5 @@
+# Solo lo que necesita la CLI de Supabase para aplicar las migraciones (npx supabase db push).
+project_id = "el-parque"
+
+[db]
+major_version = 17

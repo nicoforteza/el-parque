@@ -1,13 +1,14 @@
 /** Forma de lo que devuelven las funciones SQL de lectura. Los importes son texto: se formatean, no se recalculan. */
 export interface Participante {
   cartera_id: string; nombre: string; soy_yo: boolean; fecha_base: string; fecha: string; provisional: boolean;
-  total: string; efectivo: string; rentabilidad: string; rent_dia: string | null; rent_mes: string; mes_desde: string;
-  indice_rentabilidad: string | null; efecto_precio: string; efecto_divisa: string; dividendos: string; costes: string;
+  total: string; efectivo: string; rentabilidad: string; rent_dia: string | null;
+  /** [fecha, total en euros], un punto por día natural. */
+  serie: [string, string][]; efecto_precio: string; efecto_divisa: string; dividendos: string; costes: string;
   operaciones: number; regiones: Record<string, string>;
 }
 export interface Grupo {
   fecha_datos: string | null; fecha_mercado: string | null; capital_inicial: string;
-  indice: { ticker: string; nombre: string } | null; participantes: Participante[];
+  tasa_sin_riesgo: string; participantes: Participante[];
 }
 export interface Posicion {
   activo_id: number; ticker: string; nombre: string; bolsa: string; region: string; divisa: string; cantidad: string;
@@ -26,17 +27,17 @@ export interface Operacion {
   tipo_cambio_fecha: string | null; tipo_cambio_fuente: string | null; importe_local: string | null; importe_eur: string | null;
   comision_eur: string; coste_cambio_eur: string; efecto_precio_eur: string | null; efecto_divisa_eur: string | null;
 }
-export interface PuntoSerie { fecha: string; total: string; indice: string | null; provisional: boolean }
+export interface PuntoSerie { fecha: string; total: string; provisional: boolean }
 export interface CarteraVista {
   cartera_id: string; nombre: string; soy_yo: boolean; fecha_base: string; efectivo: string; total: string;
   capital_inicial: string; valoracion: { fecha: string; provisional: boolean } | null;
-  indice: { ticker: string; nombre: string } | null; posiciones: Posicion[];
+  tasa_sin_riesgo: string; posiciones: Posicion[];
   realizado: { efecto_precio: string; efecto_divisa: string; dividendos: string; comisiones: string; costes_cambio: string };
   ordenes: Orden[]; operaciones: Operacion[]; serie: PuntoSerie[];
 }
 export interface Sesion {
   id: string; nombre: string; es_admin: boolean; cartera_id: string; efectivo: string; comision: string; coste_cambio: string;
-  sesiones_caducidad: number; capital_inicial: string; ticker_indice: string;
+  sesiones_caducidad: number; capital_inicial: string; fecha_datos: string | null;
 }
 export interface Ejecucion {
   id: number; origen: "programada" | "manual"; estado: "en_curso" | "correcta" | "con_avisos" | "fallida";

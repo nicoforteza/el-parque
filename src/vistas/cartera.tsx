@@ -3,9 +3,10 @@ import { cancelarOrden } from "@/app/acciones";
 import { Evolucion } from "@/graficos/evolucion";
 import { Exposicion } from "@/graficos/exposicion";
 import {
-  acciones, diaMadrid, eur, eurConSigno, fechaCorta, fechaDia, fechaLarga, horaMadrid, local, localDos, momentoMadrid, porcentaje,
+  acciones, diaMadrid, eur, eurConSigno, fechaCorta, fechaDia, fechaLarga, horaMadrid, local, localDos, momentoMadrid, numero2, porcentaje,
   porcentajeConSigno, tipoCambio,
 } from "@/lib/formato";
+import { calcular, MINIMO_SHARPE } from "@/lib/rendimiento";
 import { titularCartera } from "@/lib/titulares";
 import type { CarteraVista, Operacion, Orden, Posicion } from "@/lib/tipos-vista";
 import { Formulario } from "./formulario";
@@ -88,8 +89,7 @@ function FilaOperacion({ o, demo }: { o: Operacion; demo: boolean }) {
 
 export function VistaCartera({ cartera: c, demo }: { cartera: CarteraVista; demo: boolean }) {
   const rentabilidad = Number(c.total) / Number(c.capital_inicial) - 1;
-  const ultimo = c.serie.at(-1);
-  const indice = c.serie.length > 1 && ultimo?.indice ? Number(ultimo.indice) / Number(c.capital_inicial) - 1 : null;
+  const r = calcular(c.serie.map((p) => [p.fecha, Number(p.total)]), "MAX", c.serie.at(-1)?.fecha ?? c.fecha_base, Number(c.tasa_sin_riesgo));
   const costes = sumar(c.realizado.comisiones, c.realizado.costes_cambio);
   const latente = (k: "efecto_precio" | "efecto_divisa") => sumar(...c.posiciones.map((p) => p[k]));
   const pendientes = c.ordenes.filter((o) => o.estado === "pendiente"), resueltas = c.ordenes.filter((o) => o.estado !== "pendiente");
@@ -101,11 +101,12 @@ export function VistaCartera({ cartera: c, demo }: { cartera: CarteraVista; demo
           {c.valoracion ? `Datos al cierre del ${fechaLarga(c.valoracion.fecha)}.` : ""} No son precios en vivo.
           {c.valoracion?.provisional && <strong> Valoración provisional: falta algún cierre y se corregirá sola.</strong>}
         </p>
-        <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
-          <Cifra etiqueta="Valor total" nota={`Empezó con ${eur(c.capital_inicial)}`}>{eur(c.total)}</Cifra>
+        <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-5">
+          <Cifra amplia etiqueta="Valor total" nota={`Empezó con ${eur(c.capital_inicial)}`}>{eur(c.total)}</Cifra>
           <Cifra etiqueta="Efectivo" nota={`${porcentaje(Number(c.efectivo) / Number(c.total), 1)} de la cartera`}>{eur(c.efectivo)}</Cifra>
           <Cifra etiqueta="Rentabilidad" nota={eurConSigno(Number(c.total) - Number(c.capital_inicial))}>{porcentajeConSigno(rentabilidad)}</Cifra>
-          <Cifra etiqueta="Índice en ese tiempo" nota={c.indice?.ticker ?? "Sin datos todavía"}>{indice == null ? "—" : porcentajeConSigno(indice)}</Cifra>
+          <Cifra etiqueta="Máximo drawdown" nota="Mayor caída desde un máximo">{porcentaje(r.drawdown)}</Cifra>
+          <Cifra etiqueta="Ratio de Sharpe" nota={r.sharpe == null ? `Necesita ${MINIMO_SHARPE} días laborables` : "Anualizado, desde el alta"}>{r.sharpe == null ? "—" : numero2(r.sharpe)}</Cifra>
         </dl>
       </header>
 

@@ -2,20 +2,6 @@
 -- Las funciones de lectura son SECURITY INVOKER: devuelven solo lo que RLS deja ver a quien pregunta.
 -- Los importes salen como texto para no pasar por coma flotante en JavaScript.
 
--- Nivel del índice en euros, encadenado a través de sus splits.
-create function privado.nivel_indice(p_fecha date) returns numeric
-language sql stable set search_path = '' as $$
-  select c.precio * x.eur_per_unit * coalesce(
-      (select exp(sum(ln(e.numerador / e.denominador))) from public.eventos_corporativos e
-        where e.activo_id = a.id and e.tipo = 'split' and e.aplicado_en is not null and e.fecha <= c.fecha), 1)
-    from public.activos a
-    join public.configuracion g on g.ticker_indice = a.ticker
-    cross join lateral (
-      select ci.precio, ci.fecha from public.cierres ci where ci.activo_id = a.id and ci.fecha <= a.procesado_hasta
-       order by (ci.fecha <= p_fecha) desc, abs(ci.fecha - p_fecha) limit 1) c
-    cross join lateral privado.tipo_en(a.divisa, c.fecha) x
-$$;
-
 create view public.v_posiciones with (security_invoker = true) as
 select p.cartera_id, p.activo_id, a.ticker, a.nombre, a.tipo, a.bolsa_nombre, a.pais, a.region, a.divisa,
        p.cantidad, p.coste_medio_local, p.coste_medio_eur,
@@ -39,7 +25,7 @@ dia as (
 ), mercado as (
   select max(ci.fecha) as fecha from public.cierres ci join public.activos a on a.id = ci.activo_id, dia
    where ci.fecha <= dia.fecha and ci.fecha <= a.procesado_hasta
-     and (a.ticker = (select ticker_indice from cfg) or exists (select 1 from public.posiciones p where p.activo_id = a.id))
+     and exists (select 1 from public.posiciones p where p.activo_id = a.id)
 ), ult as (
   select distinct on (v.cartera_id) v.* from public.valoraciones v order by v.cartera_id, v.fecha desc
 ), pos as (
@@ -60,8 +46,7 @@ select jsonb_build_object(
   'fecha_datos', (select fecha from dia),
   'fecha_mercado', (select fecha from mercado),
   'capital_inicial', (select capital_inicial::text from cfg),
-  'indice', (select jsonb_build_object('ticker', a.ticker, 'nombre', a.nombre)
-               from public.activos a join cfg on cfg.ticker_indice = a.ticker where a.procesado_hasta is not null),
+  'tasa_sin_riesgo', (select tasa_sin_riesgo::text from cfg),
   'participantes', coalesce((select jsonb_agg(jsonb_build_object(
       'cartera_id', c.id, 'nombre', f.nombre, 'soy_yo', f.id = (select auth.uid()),
       'fecha_base', c.fecha_base, 'fecha', u.fecha, 'provisional', u.provisional,
@@ -70,10 +55,9 @@ select jsonb_build_object(
       'rent_dia', (select (h.total / y.total - 1)::text from public.valoraciones h
                      join public.valoraciones y on y.cartera_id = h.cartera_id and y.fecha = h.fecha - 1
                     where h.cartera_id = c.id and h.fecha = (select fecha from mercado)),
-      'rent_mes', (u.total / mes.total - 1)::text,
-      'mes_desde', mes.fecha,
-      'indice_rentabilidad', case when u.fecha > c.fecha_base
-          then (privado.nivel_indice(u.fecha) / nullif(privado.nivel_indice(c.fecha_base), 0) - 1)::text end,
+      -- Una valoración por día natural, desde el día anterior al alta. Con ella se calculan los periodos.
+      'serie', (select jsonb_agg(jsonb_build_array(v.fecha, round(v.total, 2)::text) order by v.fecha)
+                  from public.valoraciones v where v.cartera_id = c.id),
       'efecto_precio', (coalesce(pos.ep, 0) + coalesce(ops.ep, 0))::text,
       'efecto_divisa', (coalesce(pos.ed, 0) + coalesce(ops.ed, 0))::text,
       'dividendos', coalesce(ops.dividendos, 0)::text, 'costes', coalesce(ops.costes, 0)::text,
@@ -83,8 +67,6 @@ select jsonb_build_object(
     join public.perfiles f on f.id = c.usuario_id
     join ult u on u.cartera_id = c.id
     join public.movimientos_efectivo m0 on m0.cartera_id = c.id and m0.tipo = 'aportacion_inicial'
-    cross join lateral (select v.total, v.fecha from public.valoraciones v
-       where v.cartera_id = c.id and v.fecha >= (u.fecha - interval '1 month')::date order by v.fecha limit 1) mes
     left join pos on pos.cartera_id = c.id left join ops on ops.cartera_id = c.id
     left join reg on reg.cartera_id = c.id), '[]'))
 $$;
@@ -104,8 +86,7 @@ select jsonb_build_object(
                        where cartera_id = c.id and tipo = 'aportacion_inicial'),
   'valoracion', (select jsonb_build_object('fecha', v.fecha, 'provisional', v.provisional)
                    from public.valoraciones v where v.cartera_id = c.id order by v.fecha desc limit 1),
-  'indice', (select jsonb_build_object('ticker', a.ticker, 'nombre', a.nombre) from public.activos a
-               join public.configuracion g on g.ticker_indice = a.ticker where a.procesado_hasta is not null),
+  'tasa_sin_riesgo', (select tasa_sin_riesgo::text from public.configuracion),
   'posiciones', coalesce((select jsonb_agg(jsonb_build_object(
       'activo_id', activo_id, 'ticker', ticker, 'nombre', nombre, 'bolsa', bolsa_nombre, 'region', region,
       'divisa', divisa, 'cantidad', trim_scale(cantidad)::text, 'coste_medio_local', coste_medio_local::text,
@@ -137,21 +118,17 @@ select jsonb_build_object(
         from public.operaciones o join public.activos a on a.id = o.activo_id
        where o.cartera_id = c.id order by o.momento desc, o.id desc limit 200) z), '[]'),
   'serie', coalesce((select jsonb_agg(jsonb_build_object('fecha', v.fecha, 'total', v.total::text,
-        'provisional', v.provisional,
-        'indice', (v0.importe_eur * privado.nivel_indice(v.fecha) / nullif(b.nivel, 0))::text) order by v.fecha)
-      from public.valoraciones v,
-           (select privado.nivel_indice(c.fecha_base) as nivel) b,
-           (select importe_eur from public.movimientos_efectivo where cartera_id = c.id and tipo = 'aportacion_inicial') v0
-     where v.cartera_id = c.id), '[]'))
+        'provisional', v.provisional) order by v.fecha) from public.valoraciones v where v.cartera_id = c.id), '[]'))
 from c, tot
 $$;
 
 create function public.leer_sesion() returns jsonb
 language sql stable set search_path = '' as $$
   select jsonb_build_object('id', p.id, 'nombre', p.nombre, 'es_admin', p.es_admin, 'cartera_id', c.id,
+      'fecha_datos', (select max(v.fecha) from public.valoraciones v join public.carteras k on k.id = v.cartera_id
+                       where v.fecha > k.fecha_base),
       'efectivo', c.efectivo::text, 'comision', g.comision::text, 'coste_cambio', g.coste_cambio::text,
-      'sesiones_caducidad', g.sesiones_caducidad, 'capital_inicial', g.capital_inicial::text,
-      'ticker_indice', g.ticker_indice)
+      'sesiones_caducidad', g.sesiones_caducidad, 'capital_inicial', g.capital_inicial::text)
     from public.perfiles p join public.carteras c on c.usuario_id = p.id, public.configuracion g
    where p.id = (select auth.uid())
 $$;
@@ -213,7 +190,7 @@ grant select on public.configuracion, public.perfiles, public.invitaciones, publ
   public.movimientos_efectivo, public.posiciones, public.valoraciones, public.ejecuciones, public.incidencias,
   public.v_posiciones to authenticated;
 grant execute on function privado.es_miembro(), privado.es_admin(), privado.ahora(), privado.tipo_en(text, date),
-  privado.precio_en(bigint, date), privado.nivel_indice(date) to authenticated;
+  privado.precio_en(bigint, date) to authenticated;
 grant execute on function public.leer_grupo(), public.leer_cartera(uuid), public.leer_sesion(), public.leer_admin(),
   public.cancelar_orden(bigint), public.crear_invitacion(integer, integer), public.revocar_invitacion(bigint)
   to authenticated;
@@ -223,7 +200,7 @@ revoke all on all tables in schema public from service_role;
 grant select on public.activos, public.perfiles, public.carteras, public.posiciones to service_role;
 grant execute on function public.comprobar_codigo(text), public.alta_usuario(uuid, text, text),
   public.crear_orden(uuid, bigint, text, text, numeric, numeric, date, timestamptz, timestamptz, uuid),
-  public.consumir_limite(text, integer, integer), public.guardar_activo(jsonb), public.seguir_indice(bigint),
+  public.consumir_limite(text, integer, integer), public.guardar_activo(jsonb),
   public.guardar_mercado(jsonb), public.ultimo_tipo(text), public.activo_para_orden(bigint), public.estado_proceso(), public.eventos_atrasados(),
   public.procesar_cierre(timestamptz, jsonb), public.aplicar_evento_tardio(bigint, timestamptz),
   public.caducar_sin_datos(bigint, date), public.valorar_dia(date, bigint[]), public.verificar_integridad(),

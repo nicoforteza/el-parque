@@ -18,6 +18,7 @@ const NB = "\u00a0";
 export const eur = (n: Numero) => `${dar(F.dos, n)}${NB}€`;
 export const eurCero = (n: Numero) => `${dar(F.cero, n)}${NB}€`;
 export const eurConSigno = (n: Numero) => `${firmar(dar(F.dos, n))}${NB}€`;
+export const numero2 = (n: Numero) => dar(F.dos, n);
 export const decimal1 = (n: Numero) => dar(F.uno, n);
 export const entero = (n: Numero) => dar(F.cero, n);
 export const conSigno = firmar;

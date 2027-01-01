@@ -18,9 +18,9 @@ export function Lupa({ texto }: { texto: string }) {
   );
 }
 
-export function Cifra({ etiqueta, children, nota }: { etiqueta: string; children: ReactNode; nota?: ReactNode }) {
+export function Cifra({ etiqueta, children, nota, amplia }: { etiqueta: string; children: ReactNode; nota?: ReactNode; amplia?: boolean }) {
   return (
-    <div className="border-t border-tinta pt-2">
+    <div className={`border-t border-tinta pt-2 ${amplia ? "col-span-2 lg:col-span-1" : ""}`}>
       <dt className="text-sm text-gris">{etiqueta}</dt>
       <dd className="text-xl leading-tight font-semibold sm:text-2xl">{children}</dd>
       {nota && <dd className="nota">{nota}</dd>}

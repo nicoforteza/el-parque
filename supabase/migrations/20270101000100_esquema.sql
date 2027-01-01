@@ -14,7 +14,8 @@ create table public.configuracion (
   capital_inicial numeric not null default 100000 check (capital_inicial > 0 and scale(capital_inicial) <= 2),
   comision numeric not null default 0.001 check (comision >= 0 and comision < 0.1),
   coste_cambio numeric not null default 0 check (coste_cambio >= 0 and coste_cambio < 0.1),
-  ticker_indice text not null default 'VWCE.DE',
+  -- Tasa anual sin riesgo para el ratio de Sharpe. Cero, porque el efectivo del juego no da intereses.
+  tasa_sin_riesgo numeric not null default 0 check (tasa_sin_riesgo > -0.1 and tasa_sin_riesgo < 1),
   sesiones_caducidad integer not null default 5 check (sesiones_caducidad between 1 and 30)
 );
 insert into public.configuracion default values;
@@ -42,7 +43,7 @@ create table public.carteras (
   id uuid primary key default gen_random_uuid(),
   usuario_id uuid not null unique references public.perfiles (id),
   efectivo numeric not null check (efectivo >= 0),
-  -- Último día ya cerrado al darse de alta: punto de partida de la rentabilidad y del índice.
+  -- Último día ya cerrado al darse de alta: punto de partida de la rentabilidad.
   fecha_base date not null,
   creada_en timestamptz not null default now()
 );

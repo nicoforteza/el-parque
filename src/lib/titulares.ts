@@ -2,7 +2,8 @@
  * Titulares por plantilla: el mismo dato da siempre la misma frase. Enuncian el hallazgo, no el tema.
  * Se comparan las cifras ya redondeadas a un decimal, que son las que ve el lector.
  */
-import { eurCero, porcentaje } from "./formato";
+import { eurCero, fechaDia, porcentaje } from "./formato";
+import { PERIODOS, type Periodo } from "./rendimiento";
 import type { CarteraVista, Participante } from "./tipos-vista";
 
 const red = (fraccion: string | number | null) => Math.round(Number(fraccion ?? 0) * 1000) / 10;
@@ -15,31 +16,24 @@ function puntos(d: number): string {
   return `${String(a).replace(".", ",")} puntos`;
 }
 
-function frenteAlIndice(r: number, indice: string | null): string {
-  if (indice == null) return "";
-  const d = Math.round((r - red(indice)) * 10) / 10;
-  if (d === 0) return ", igual que el índice";
-  return `, ${puntos(d)} por ${d > 0 ? "encima" : "debajo"} del índice`;
-}
-
 const lista = (n: string[]) => (n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} ${/^h?i(?!e)/i.test(n.at(-1)!) ? "e" : "y"} ${n.at(-1)}`);
 
-export function titularGrupo(ps: Participante[], hayDatos: boolean): string {
+/** Titular de la clasificación en el periodo elegido. */
+export function titularGrupo(ps: { nombre: string; rentabilidad: number }[], hayDatos: boolean, periodo: Periodo = "MAX"): string {
   if (ps.length === 0) return "La redacción está vacía: aún no hay participantes";
   if (!hayDatos) return "Todo listo: la primera valoración llega esta noche";
-  const orden = [...ps].sort((a, b) => Number(b.rentabilidad) - Number(a.rentabilidad));
-  const primero = orden[0], r = red(primero.rentabilidad);
-  if (ps.length === 1) {
-    if (r === 0) return `${primero.nombre} sigue donde empezó${frenteAlIndice(r, primero.indice_rentabilidad)}`;
-    return `${primero.nombre} ${r > 0 ? "gana" : "pierde"} un ${pct(r)}${frenteAlIndice(r, primero.indice_rentabilidad)}`;
-  }
+  const frase = periodo === "MAX" ? "" : PERIODOS.find((p) => p.clave === periodo)!.frase;
+  const orden = [...ps].sort((a, b) => b.rentabilidad - a.rentabilidad);
+  const primero = orden[0], r = red(primero.rentabilidad), en = frase && ` en ${frase}`;
+  if (ps.length === 1) return r === 0 ? `${primero.nombre} no gana ni pierde${en}` : `${primero.nombre} ${r > 0 ? "gana" : "pierde"} un ${pct(r)}${en}`;
   const cabeza = orden.filter((p) => red(p.rentabilidad) === r);
-  if (cabeza.length === ps.length && r === 0) return "Empate a cero: nadie ha ganado ni perdido todavía";
+  if (cabeza.length === ps.length && r === 0) return `Empate a cero: nadie gana ni pierde${en}`;
   const tono = r > 0 ? `con un ${pct(r)}` : r < 0 ? `con una pérdida del ${pct(r)}` : "sin ganar ni perder";
-  if (cabeza.length > 3) return `${cabeza.length} participantes empatan en cabeza ${tono}`;
-  if (cabeza.length > 1) return `${lista(cabeza.map((p) => p.nombre))} empatan en cabeza ${tono}`;
-  if (r < 0) return `Todos pierden: ${primero.nombre} es quien menos, un ${pct(r)}${frenteAlIndice(r, primero.indice_rentabilidad)}`;
-  return `${primero.nombre} lidera ${tono}${frenteAlIndice(r, primero.indice_rentabilidad)}`;
+  if (cabeza.length > 3) return `${cabeza.length} participantes empatan en cabeza${en} ${tono}`;
+  if (cabeza.length > 1) return `${lista(cabeza.map((p) => p.nombre))} empatan en cabeza${en} ${tono}`;
+  const segundo = orden[1], ventaja = `${puntos(r - red(segundo.rentabilidad))} mejor que ${segundo.nombre}`;
+  if (r < 0) return `Todos pierden${en}: ${primero.nombre} es quien menos, un ${pct(r)}`;
+  return `${primero.nombre} lidera${frase && ` ${frase}`} ${tono}, ${ventaja}`;
 }
 
 export function titularEfectos(ps: Participante[]): string {
@@ -69,22 +63,17 @@ export function titularRegiones(ps: Participante[]): string {
 export function titularCartera(c: CarteraVista): string {
   const r = red(Number(c.total) / Number(c.capital_inicial) - 1);
   const sujeto = c.soy_yo ? "Tu cartera" : `La cartera de ${c.nombre}`;
-  const ultimo = c.serie.at(-1);
-  const indice = ultimo?.indice && c.serie.length > 1 ? String(Number(ultimo.indice) / Number(c.capital_inicial) - 1) : null;
   if (c.operaciones.length === 0) return c.soy_yo ? "Aún no has invertido: todo está en efectivo" : `${c.nombre} aún no ha invertido`;
-  if (r === 0) return `${sujeto} vale lo mismo que al empezar${frenteAlIndice(r, indice)}`;
-  return `${sujeto} ${r > 0 ? "gana" : "pierde"} un ${pct(r)}${frenteAlIndice(r, indice)}`;
+  if (r === 0) return `${sujeto} vale lo mismo que al empezar`;
+  return `${sujeto} ${r > 0 ? "gana" : "pierde"} un ${pct(r)} desde el alta`;
 }
 
-/** Titular de la evolución: cuántos días de los valorados ha ido por delante. */
+/** Titular de la evolución: a qué distancia está de su máximo. */
 export function titularEvolucion(c: CarteraVista): string {
-  const s = c.serie.slice(1).filter((p) => p.indice != null);
-  if (s.length === 0) return "La comparación empieza con la próxima valoración";
-  const delante = s.filter((p) => Number(p.total) > Number(p.indice)).length;
-  const parte = Math.round((delante / s.length) * 100);
-  if (delante === 0) return "Nunca ha ido por delante del índice";
-  if (delante === s.length) return "Siempre por delante del índice";
-  return `Por delante del índice el ${parte} % de los días`.replace(" %", "\u00a0%");
+  if (c.serie.length < 2) return "La línea empieza con la próxima valoración";
+  const maximo = c.serie.reduce((m, p) => (Number(p.total) >= Number(m.total) ? p : m));
+  const caida = red(Number(c.serie.at(-1)!.total) / Number(maximo.total) - 1);
+  return caida === 0 ? "En su máximo desde el alta" : `Un ${pct(caida)} por debajo de su máximo, del ${fechaDia(maximo.fecha)}`;
 }
 
 const PLURAL: Record<string, string> = {

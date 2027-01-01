@@ -39,7 +39,7 @@ const valor = (ticker: string, nombre: string, codigoBolsa: string, moneda: stri
 
 export function mundoDemo(inicio: Fecha): { valores: ValorSimulado[]; divisas: Record<string, (f: Fecha) => number> } {
   const nube = paseo(412, 0.55, 0.3, 11);
-  const split = siguienteSesion("XNYS", sumarDias(inicio, 40)).fecha;
+  const split = siguienteSesion("XNYS", sumarDias(inicio, 110)).fecha;
   return {
     valores: [
       valor("MUNDO.DE", "ETF Mundo Entero Acumulación (ficticio)", "GER", "EUR", paseo(128, 0.16, 0.11, 3), { tipo: "ETF" }),
@@ -63,29 +63,29 @@ export function mundoDemo(inicio: Fecha): { valores: ValorSimulado[]; divisas: R
 }
 
 type Apunte = [dia: number, quien: string, ticker: string, lado: "compra" | "venta", modo: "importe" | "cantidad" | "todo", valor?: string];
-const PARTICIPANTES: [string, number][] = [["Marta", 0], ["Álex", 0], ["Luis", 1], ["Carmen", 3], ["Jorge", 12], ["Inés", 30]];
+const PARTICIPANTES: [string, number][] = [["Marta", 0], ["Álex", 0], ["Luis", 1], ["Carmen", 3], ["Jorge", 24], ["Inés", 118]];
 const HISTORIA: Apunte[] = [
   [0, "Marta", "SAKURA.T", "compra", "importe", "24000"], [0, "Marta", "NUBE", "compra", "importe", "26000"], [1, "Marta", "FARO.MC", "compra", "importe", "20000"],
   [0, "Álex", "MUNDO.DE", "compra", "importe", "35000"], [1, "Álex", "NIEBLA.L", "compra", "importe", "18000"], [2, "Álex", "LAGO", "compra", "cantidad", "250"],
   [2, "Luis", "LAGO", "compra", "importe", "45000"], [2, "Luis", "NUBE", "compra", "importe", "30000"], [3, "Luis", "TUCAN.SA", "compra", "importe", "15000"],
   [4, "Carmen", "OLIVAR.MC", "compra", "importe", "30000"], [4, "Carmen", "TELAR.PA", "compra", "importe", "25000"], [5, "Carmen", "RELOJ.SW", "compra", "importe", "15000"],
-  [13, "Jorge", "JADE.TW", "compra", "importe", "40000"], [13, "Jorge", "DUNA.SR", "compra", "importe", "12000"],
-  [20, "Álex", "SAKURA.T", "compra", "importe", "12000"], [25, "Marta", "FARO.MC", "venta", "cantidad", "400"], [26, "Marta", "JADE.TW", "compra", "importe", "15000"],
-  [31, "Inés", "MUNDO.DE", "compra", "importe", "60000"], [34, "Carmen", "OLIVAR.MC", "venta", "todo"], [35, "Carmen", "SAKURA.T", "compra", "importe", "20000"],
-  [45, "Álex", "NUBE", "compra", "importe", "9000"], [52, "Luis", "TUCAN.SA", "venta", "todo"], [55, "Álex", "LAGO", "venta", "cantidad", "100"],
-  [58, "Álex", "FARO.MC", "compra", "importe", "90000"], // se rechaza: no hay tanto efectivo
+  [25, "Jorge", "JADE.TW", "compra", "importe", "40000"], [25, "Jorge", "DUNA.SR", "compra", "importe", "12000"],
+  [61, "Álex", "SAKURA.T", "compra", "importe", "12000"], [77, "Marta", "FARO.MC", "venta", "cantidad", "400"], [78, "Marta", "JADE.TW", "compra", "importe", "15000"],
+  [103, "Carmen", "OLIVAR.MC", "venta", "todo"], [104, "Carmen", "SAKURA.T", "compra", "importe", "20000"], [119, "Inés", "MUNDO.DE", "compra", "importe", "60000"],
+  [140, "Álex", "NUBE", "compra", "importe", "9000"], [160, "Luis", "TUCAN.SA", "venta", "todo"], [170, "Álex", "LAGO", "venta", "cantidad", "100"],
+  [182, "Álex", "FARO.MC", "compra", "importe", "90000"], // se rechaza: no hay tanto efectivo
 ];
-const DIAS = 64;
+const DIAS = 197;
 
 export interface Demo {
   base: BaseLocal; precios: PreciosSimulados; fx: DivisasSimuladas; usuario: string; ahora: () => Date;
   avanzar(): Promise<void>;
 }
 
-/** Juega dos meses con el motor real y deja la partida lista para curiosear. */
+/** Juega seis meses y medio con el motor real y deja la partida lista para curiosear. */
 export async function crearDemo(base: BaseLocal, hoy: Date): Promise<Demo> {
   const fin = hoy.toISOString().slice(0, 10) > "2028-10-01" ? "2028-10-01" : hoy.toISOString().slice(0, 10);
-  const inicio = [sumarDias(fin, -DIAS), "2026-06-15"].sort().at(-1)!;
+  const inicio = [sumarDias(fin, -DIAS), "2026-06-10"].sort().at(-1)!;
   const { valores, divisas } = mundoDemo(inicio);
   const ahora = () => base.ahora();
   const precios = new PreciosSimulados(valores, ahora);
@@ -95,7 +95,6 @@ export async function crearDemo(base: BaseLocal, hoy: Date): Promise<Demo> {
     base.reloj = new Date(`${f}T03:15:00Z`);
     return procesoNocturno({ db, precios, fx, ahora });
   };
-  await base.pg.exec("update public.configuracion set ticker_indice = 'MUNDO.DE', coste_cambio = 0 where id");
   await base.pg.exec("insert into public.invitaciones (codigo, usos_max, usos, caduca_en) values ('DEMO', 50, 0, '2100-01-01')");
 
   const ids = new Map<string, string>();

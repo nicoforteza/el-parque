@@ -7,10 +7,6 @@ import { enviarOrden, type PeticionOrden } from "@/lib/ordenes";
 import { validarActivo } from "@/lib/proceso/activos";
 import { procesoNocturno } from "@/lib/proceso/nocturno";
 
-export const INDICE: ValorSimulado = {
-  ticker: "VWCE.DE", nombre: "Índice mundial inventado", tipo: "ETF", codigoBolsa: "GER", moneda: "EUR", precio: () => 100,
-};
-
 /** Precio por tramos: el último cuya fecha ya ha llegado. */
 export const tramos = (t: Record<Fecha, number>) => (f: Fecha) =>
   Object.entries(t).sort().reduce((v, [d, p]) => (d <= f ? p : v), Object.values(t)[0]);
@@ -27,7 +23,7 @@ export class Juego {
     fuente?: (d: string) => string) {
     const base = await crearBaseLocal();
     const ahora = () => base.ahora();
-    const j = new Juego(base, new PreciosSimulados([INDICE, ...valores], ahora), new DivisasSimuladas(divisas, ahora, fuente));
+    const j = new Juego(base, new PreciosSimulados(valores, ahora), new DivisasSimuladas(divisas, ahora, fuente));
     return j;
   }
 
@@ -88,7 +84,7 @@ export class Juego {
 export interface Cartera {
   cartera_id: string; efectivo: string; total: string;
   posiciones: Record<string, string>[]; ordenes: Record<string, string>[]; operaciones: Record<string, string>[];
-  realizado: Record<string, string>; serie: { fecha: string; total: string; indice: string | null; provisional: boolean }[];
+  realizado: Record<string, string>; serie: { fecha: string; total: string; provisional: boolean }[];
 }
 
 /** Efecto precio + efecto divisa = Q × (P1·X1 − P0·X0). */

@@ -204,7 +204,7 @@ describe("splits y dividendos", () => {
   // Precios vigentes: 400 hasta el 12 y 100 desde el split del 13.
   const conSplit = v("NUBE", "NMS", "USD", tramos({ "2027-01-01": 400, "2027-01-12": 440, "2027-01-13": 110 }), { splits: split });
 
-  it("el split cambia cantidad y medio, no el valor; y el índice del registro sigue cuadrando", async () => {
+  it("el split cambia cantidad y medio, no el valor, y el registro sigue cuadrando", async () => {
     const j = await Juego.crear([conSplit], { USD: fijo(1) });
     j.hora(LUNES);
     const ana = await j.alta("Ana");

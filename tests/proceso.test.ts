@@ -260,15 +260,3 @@ describe("repetición y recuperación", () => {
     expect(await j.integridad()).toHaveLength(2);
   });
 });
-
-it("el índice parte del mismo capital y del último cierre anterior al alta", async () => {
-  const j = await Juego.crear([]);
-  (j.precios as unknown as { valores: ValorSimulado[] }).valores[0] = v("VWCE.DE", "GER", "EUR",
-    tramos({ "2027-01-01": 100, "2027-01-12": 110, "2027-01-13": 55 }), { tipo: "ETF", splits: [{ fecha: "2027-01-13", numerador: 2, denominador: 1 }] });
-  j.hora("2027-01-12T09:00:00Z");
-  const ana = await j.alta("Ana");
-  await j.noche("2027-01-12");
-  await j.noche("2027-01-13");
-  expect((await j.cartera(ana)).serie.map((s) => [s.fecha, Math.round(num(s.indice))]))
-    .toEqual([["2027-01-11", 100000], ["2027-01-12", 110000], ["2027-01-13", 110000]]);
-});

@@ -508,8 +508,7 @@ begin
   update public.activos a set procesado_hasta = p_fecha_sesion - 1
    where a.id = p_activo
      and not exists (select 1 from public.posiciones where activo_id = a.id)
-     and not exists (select 1 from public.ordenes where activo_id = a.id and estado = 'pendiente')
-     and a.ticker <> (select ticker_indice from public.configuracion);
+     and not exists (select 1 from public.ordenes where activo_id = a.id and estado = 'pendiente');
 
   insert into public.ordenes (cartera_id, activo_id, lado, modo, importe_eur, cantidad,
                               fecha_sesion, cierre_previsto, limite_en, clave, enviada_en)
@@ -649,14 +648,6 @@ begin
   return v;
 end $$;
 
--- Empieza a seguir el índice desde antes de la primera cartera.
-create function public.seguir_indice(p_activo bigint) returns void
-language sql security definer set search_path = '' as $$
-  update public.activos set procesado_hasta =
-    coalesce((select min(fecha_base) from public.carteras), (privado.ahora() at time zone 'UTC')::date - 1) - 10
-   where id = p_activo and procesado_hasta is null
-$$;
-
 -- Guarda datos de mercado. Un cierre ya procesado no se reescribe.
 create function public.guardar_mercado(p jsonb) returns void
 language plpgsql security definer set search_path = '' as $$
@@ -692,7 +683,6 @@ $$;
 create function public.estado_proceso() returns jsonb
 language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
-    'ticker_indice', (select ticker_indice from public.configuracion),
     'activos', coalesce((select jsonb_agg(jsonb_build_object(
         'id', a.id, 'ticker', a.ticker, 'bolsa', a.bolsa, 'divisa', a.divisa,
         'unidades_por_divisa', a.unidades_por_divisa::text, 'zona_horaria', a.zona_horaria,
@@ -707,8 +697,7 @@ language sql stable security definer set search_path = '' as $$
         order by a.id)
       from public.activos a
      where a.procesado_hasta is not null and (
-       a.ticker = (select ticker_indice from public.configuracion)
-       or exists (select 1 from public.posiciones p where p.activo_id = a.id)
+       exists (select 1 from public.posiciones p where p.activo_id = a.id)
        or exists (select 1 from public.ordenes o where o.activo_id = a.id and o.estado = 'pendiente'))), '[]'),
     'primera_base', (select min(fecha_base) from public.carteras),
     'ultima_valorada', (select max(fecha) from public.valoraciones v

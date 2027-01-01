@@ -114,7 +114,7 @@ Cómo proteger `main`, exigir tu aprobación, activar el escaneo de secretos e i
 
 **El proceso nocturno**, una vez al día:
 
-1. Descarga cierres, splits, dividendos y tipos de cambio de los activos en cartera, con órdenes o usados como índice.
+1. Descarga cierres, splits, dividendos y tipos de cambio de los activos en cartera o con órdenes.
 2. Recorre las sesiones pendientes por hora de cierre. En cada una: splits, dividendos, ventas y compras por orden de envío.
 3. Valora cada cartera en euros, día a día.
 
@@ -138,7 +138,7 @@ Solo procesa días ya terminados en todo el mundo (hasta ayer, en UTC) y sesione
 Una fila en la tabla `configuracion`, editable desde el SQL Editor. Afecta a las operaciones futuras, no a las pasadas.
 
 ```sql
-update public.configuracion set comision = 0.001, coste_cambio = 0, ticker_indice = 'VWCE.DE' where id;
+update public.configuracion set comision = 0.001, coste_cambio = 0, tasa_sin_riesgo = 0 where id;
 ```
 
 ## Decisiones tomadas
@@ -154,8 +154,10 @@ update public.configuracion set comision = 0.001, coste_cambio = 0, ticker_indic
 - **Bolsas sin calendario** (Kuwait, Catar, Egipto, Moscú, Dubái…): se rechazan.
 - **ETF apalancados o inversos:** se admiten, porque para Yahoo son ETF normales.
 - **«Último día»** es la última fecha con algún cierre de mercado. Así el lunes se ve el resultado del viernes y no un 0 %.
-- **Rentabilidad mensual** de quien lleva menos de un mes: desde su alta, con un asterisco.
-- **Índice:** parte del último cierre anterior al alta de cada uno, igual que la cartera.
+- **Periodos (1W, 1M, 3M, 6M, YTD y todo):** parten del valor de hace 7 días, del mismo día de hace uno, tres o seis meses, o del 31 de diciembre anterior. Quien se dio de alta más tarde se cuenta desde su alta, con un asterisco.
+- **Máximo drawdown:** la mayor caída desde un máximo anterior, con valoraciones diarias y dentro del periodo.
+- **Ratio de Sharpe:** media entre desviación típica de los rendimientos diarios de lunes a viernes, por √261. La tasa sin riesgo es 0 por defecto, porque el efectivo del juego no da intereses; se cambia en `configuracion`. Con menos de 20 días laborables no se muestra, así que en 1W sale siempre un guion.
+- **Sin índice de referencia:** no hay uno justo para carteras tan distintas. Las carteras se comparan solo entre ellas.
 - **Orden sin efectivo suficiente:** se puede enviar, con un aviso, porque otra venta puede financiarla. Se decide al cierre.
 - **Split con órdenes pendientes:** las enviadas antes del día del split se convierten a acciones nuevas.
 - **Registro sin confirmar el email:** el código de invitación ya filtra quién entra.

@@ -206,7 +206,7 @@ export async function probarProveedores(): Promise<Mensaje> {
   const { precios, fx, ahora } = await dependencias();
   const desde = sumarDias(ahora().toISOString().slice(0, 10), -15);
   const partes = await Promise.all([
-    precios.historial(c.sesion.ticker_indice, desde).then(
+    precios.historial(MODO_DEMO ? "FARO.MC" : "SAN.MC", desde).then(
       (h) => ({ ok: h.barras.length > 0, t: `Precios (${precios.nombre}): ${h.barras.length} cierres de ${h.ficha.ticker}, el último del ${h.barras.at(-1)?.fecha} a ${eur(h.barras.at(-1)?.cierre)}.` }),
       (e) => ({ ok: false, t: `Precios (${precios.nombre}): ${e.message}` })),
     fx.tipos(["USD"], desde).then(

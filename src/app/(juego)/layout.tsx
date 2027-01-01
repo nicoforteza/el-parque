@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
 import { requerirContexto } from "@/lib/contexto";
 import { fechaLarga, mayuscula } from "@/lib/formato";
-import type { Grupo } from "@/lib/tipos-vista";
 import { Cabecera } from "@/vistas/cabecera";
 
 export default async function MarcoJuego({ children }: { children: ReactNode }) {
-  const { sesion, db, demo } = await requerirContexto();
-  const { fecha_datos } = await db.rpc<Grupo>("leer_grupo");
+  const { sesion, demo } = await requerirContexto();
+  const { fecha_datos } = sesion;
   return (
     <>
       <Cabecera admin={sesion.es_admin} demo={demo}

@@ -4,7 +4,7 @@ import {
 } from "../mercado/calendario";
 import { enParalelo } from "../mercado/red";
 import { ErrorMercado, type FxProvider, type Historial, type PriceProvider, type Referencia, type TipoCambio } from "../mercado/tipos";
-import { filaTipo, tipoDefinitivo, validarActivo } from "./activos";
+import { filaTipo, tipoDefinitivo } from "./activos";
 
 /** Tiempo que se deja pasar tras el cierre oficial para dar el precio por definitivo. */
 const MARGEN_CIERRE_MS = 2 * 60 * 60 * 1000;
@@ -17,7 +17,7 @@ interface ActivoEstado {
   eventos: { fecha: Fecha; tipo: "split" | "dividendo"; aplicado: boolean }[];
 }
 interface Estado {
-  ticker_indice: string; activos: ActivoEstado[];
+  activos: ActivoEstado[];
   primera_base: Fecha | null; ultima_valorada: Fecha | null; primera_provisional: Fecha | null;
 }
 interface Incidencia { gravedad: "aviso" | "error"; codigo: string; ticker: string | null; mensaje: string }
@@ -70,16 +70,7 @@ export async function procesoNocturno(dep: Dependencias): Promise<ResumenProceso
   };
 
   try {
-    let estado = await db.rpc<Estado>("estado_proceso");
-    if (!estado.activos.some((a) => a.ticker === estado.ticker_indice)) {
-      try {
-        const indice = await validarActivo(db, precios, fx, estado.ticker_indice, instante);
-        await db.rpc("seguir_indice", { p_activo: indice.id });
-        estado = await db.rpc<Estado>("estado_proceso");
-      } catch (e) {
-        await anotar({ gravedad: "error", codigo: "indice", ticker: estado.ticker_indice, mensaje: `Índice no disponible: ${texto(e)}` });
-      }
-    }
+    const estado = await db.rpc<Estado>("estado_proceso");
     for (const c of calendariosPorCaducar(instante, [...new Set(estado.activos.map((a) => a.bolsa))])) {
       await anotar({ gravedad: "aviso", codigo: "calendario", ticker: null,
         mensaje: `El calendario de ${c.bolsa} termina el ${c.hasta}. Ejecuta scripts/calendarios/generar.py.` });
